@@ -39,7 +39,8 @@ partial class Main : Form
             {
                 Directory.CreateDirectory(Root);
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("VoidLauncher/1.1");
-                var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "webview"));
+                var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "webview"),
+                    new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
                 await web.EnsureCoreWebView2Async(env);
                 web.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = true;
                 web.CoreWebView2.WebMessageReceived += (_, e) =>
@@ -114,8 +115,8 @@ partial class Main : Form
                         if (d.ShowDialog(this) == DialogResult.OK)
                             foreach (var f in d.FileNames) File.Copy(f, Path.Combine(Mods(v), Path.GetFileName(f)), true);
                     SendMods(v); break;
-                case "delMod": File.Delete(Path.Combine(Mods(v), Path.GetFileName(Get("file")))); SendMods(v); break;
-                case "play": if (Get("opt") == "True") await Pack(v, "opt"); await Play(v, int.Parse(Get("ram"))); break;
+                case "delMod": File.Delete(Path.Combine(Instance(v), "opt.ready")); File.Delete(Path.Combine(Mods(v), Path.GetFileName(Get("file")))); SendMods(v); break;
+                case "play": if (Get("opt") == "True" && !File.Exists(Path.Combine(Instance(v), "opt.ready"))) await Pack(v, "opt"); await Play(v, int.Parse(Get("ram"))); break;
                 default: await Extra(Get("cmd"), v, Get); break;
             }
         }
@@ -133,7 +134,15 @@ partial class Main : Form
             var cache = Path.Combine(Instance(v), "fabric.json");
             Directory.CreateDirectory(Instance(v));
             string profile, id;
-            try
+            // szybki start: gdy wersja raz się zainstalowała, nie sprawdzamy jej od nowa
+            var ready = Path.Combine(Instance(v), "ready");
+            var fast = File.Exists(ready) && File.Exists(cache);
+            if (fast)
+            {
+                profile = File.ReadAllText(cache);
+                id = JsonDocument.Parse(profile).RootElement.GetProperty("id").GetString()!;
+            }
+            else try
             {
                 // 1.8.9 obsługuje osobny projekt Legacy Fabric
                 var meta = v == "1.8.9" ? "https://meta.legacyfabric.net" : "https://meta.fabricmc.net";
@@ -163,10 +172,18 @@ partial class Main : Form
             var launcher = new MinecraftLauncher(path);
             launcher.FileProgressChanged += (_, e) => BeginInvoke(() => Status($"Pobieram pliki: {e.ProgressedTasks}/{e.TotalTasks}"));
             // bez internetu uruchamiamy to, co już jest na dysku
-            try { await launcher.InstallAsync(id); }
+            if (!fast) try { await launcher.InstallAsync(id); File.WriteAllText(ready, id); }
             catch (HttpRequestException) { Status("Brak sieci, używam pobranych plików…"); }
             var process = await launcher.BuildProcessAsync(id, new MLaunchOption { Session = session, MaximumRamMb = gb * 1024 });
+            process.EnableRaisingEvents = true;
+            process.Exited += (_, _) => BeginInvoke(new Action(() =>
+            {
+                // po błędzie następny start sprawdzi wszystkie pliki
+                if (process.ExitCode != 0) File.Delete(ready);
+                Send(new { type = "game", running = false });
+            }));
             process.Start();
+            Send(new { type = "game", running = true });
             Status("Gra uruchomiona.");
         }
         finally { busy = false; }

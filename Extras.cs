@@ -38,8 +38,19 @@ partial class Main
                 File.Move(file, file.EndsWith(".disabled") ? file[..^9] : file + ".disabled", true);
                 SendMods(v); break;
             case "skin": await SendSkin(); break;
+            case "music": SendMusic(); break;
+            case "pickMusic":
+                using (var d = new OpenFileDialog { Filter = "Muzyka (*.mp3)|*.mp3" })
+                    if (d.ShowDialog(this) == DialogResult.OK) File.Copy(d.FileName, Path.Combine(Root, "muzyka.mp3"), true);
+                SendMusic(); break;
             case "upload": await Upload(get("variant")); break;
         }
+    }
+
+    void SendMusic()
+    {
+        var file = Path.Combine(Root, "muzyka.mp3");
+        if (File.Exists(file)) Send(new { type = "music", url = new Uri(file).AbsoluteUri + "?" + File.GetLastWriteTime(file).Ticks });
     }
 
     async Task Pack(string v, string name)
@@ -53,6 +64,7 @@ partial class Main
                 Status("Sprawdzam mod: " + id);
                 if (!await Install(id, v, name == "opt" ? "opt-" : "")) missing.Add(id);
             }
+            if (name == "opt") File.WriteAllText(Path.Combine(Instance(v), "opt.ready"), "");
             Status(missing.Count == 0 ? "Paczka gotowa." : $"Niedostępne dla {v}: {string.Join(", ", missing)}");
         }
         catch (HttpRequestException) { Status("Nie udało się pobrać modów. Sprawdź internet."); }
