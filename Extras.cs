@@ -18,11 +18,14 @@ partial class Main
         switch (cmd)
         {
             case "search":
-                var loader = v == "1.8.9" ? "legacy-fabric" : "fabric";
-                var facets = $"[[\"categories:{loader}\"],[\"versions:{v}\"],[\"project_type:mod\"]]";
+                var loader = Game(v) == "1.8.9" ? "legacy-fabric" : "fabric";
+                var type = get("type") is "resourcepack" or "shader" ? get("type") : "mod";
+                var filter = type == "mod" ? $"[\"categories:{loader}\"]," : "";
+                var facets = $"[{filter}[\"versions:{Game(v)}\"],[\"project_type:{type}\"]]";
                 var found = await Json($"{Api}/search?limit=15&query={Uri.EscapeDataString(get("q"))}&facets={Uri.EscapeDataString(facets)}");
                 Send(new { type = "found", hits = found.GetProperty("hits") }); break;
             case "install":
+                if (get("type") is "resourcepack" or "shader") { await InstallExtra(get("id"), v, get("type")); break; }
                 if (!await Install(get("id"), v, "")) Status("Brak tego moda dla wersji " + v);
                 else Status("Zainstalowano.");
                 SendMods(v); break;
@@ -94,10 +97,44 @@ partial class Main
         catch (HttpRequestException) { Status("Nie udało się pobrać modów. Sprawdź internet."); }
     }
 
+    static string Game(string v) => v.Split('@')[0];
+
+    async Task InstallExtra(string project, string v, string type)
+    {
+        var list = await Json($"{Api}/project/{project}/version?game_versions={Uri.EscapeDataString($"[\"{Game(v)}\"]")}");
+        if (list.GetArrayLength() == 0) { Status("Brak tej paczki dla wersji " + Game(v)); return; }
+        var files = list[0].GetProperty("files").EnumerateArray().ToArray();
+        var f = files.FirstOrDefault(i => i.GetProperty("primary").GetBoolean());
+        if (f.ValueKind == JsonValueKind.Undefined) f = files[0];
+        Status("Pobieram…");
+        var data = await http.GetByteArrayAsync(f.GetProperty("url").GetString());
+        if (!Convert.ToHexString(SHA1.HashData(data)).Equals(f.GetProperty("hashes").GetProperty("sha1").GetString(), StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Uszkodzony plik.");
+        var dir = Directory.CreateDirectory(Path.Combine(Instance(v), type == "shader" ? "shaderpacks" : "resourcepacks")).FullName;
+        File.WriteAllBytes(Path.Combine(dir, Path.GetFileName(f.GetProperty("filename").GetString()!)), data);
+        if (type == "shader") await Pack(v, "shader");
+        Status("Zainstalowano. Włącz w grze w opcjach grafiki lub paczek zasobów.");
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentQueue<string> lines = new();
+    System.Windows.Forms.Timer? logTimer;
+    void StartLog()
+    {
+        if (logTimer != null) return;
+        logTimer = new() { Interval = 500 };
+        logTimer.Tick += (_, _) =>
+        {
+            var batch = new List<string>();
+            while (batch.Count < 300 && lines.TryDequeue(out var line)) batch.Add(line);
+            if (batch.Count > 0) Send(new { type = "log", lines = batch });
+        };
+        logTimer.Start();
+    }
+
     async Task<bool> Install(string project, string v, string prefix)
     {
-        var loader = v == "1.8.9" ? "legacy-fabric" : "fabric";
-        var list = await Json($"{Api}/project/{project}/version?loaders={Uri.EscapeDataString($"[\"{loader}\"]")}&game_versions={Uri.EscapeDataString($"[\"{v}\"]")}");
+        var loader = Game(v) == "1.8.9" ? "legacy-fabric" : "fabric";
+        var list = await Json($"{Api}/project/{project}/version?loaders={Uri.EscapeDataString($"[\"{loader}\"]")}&game_versions={Uri.EscapeDataString($"[\"{Game(v)}\"]")}");
         if (list.GetArrayLength() == 0) return false;
         var mod = list[0];
         var id = mod.GetProperty("project_id").GetString()!;

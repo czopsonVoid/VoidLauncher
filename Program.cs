@@ -146,8 +146,8 @@ partial class Main : Form
             else try
             {
                 // 1.8.9 obsługuje osobny projekt Legacy Fabric
-                var meta = v == "1.8.9" ? "https://meta.legacyfabric.net" : "https://meta.fabricmc.net";
-                var url = $"{meta}/v2/versions/loader/{v}";
+                var meta = Game(v) == "1.8.9" ? "https://meta.legacyfabric.net" : "https://meta.fabricmc.net";
+                var url = $"{meta}/v2/versions/loader/{Game(v)}";
                 using var list = JsonDocument.Parse(await http.GetStringAsync(url));
                 if (list.RootElement.GetArrayLength() == 0) throw new Exception("Fabric nie obsługuje jeszcze tej wersji.");
                 var loader = list.RootElement[0].GetProperty("loader").GetProperty("version").GetString();
@@ -182,18 +182,25 @@ partial class Main : Form
                 }
             var process = await launcher.BuildProcessAsync(id, new MLaunchOption { Session = session, MaximumRamMb = gb * 1024 });
             process.EnableRaisingEvents = true;
+            process.StartInfo.UseShellExecute = false;
+            process.StartInfo.RedirectStandardOutput = process.StartInfo.RedirectStandardError = true;
+            process.OutputDataReceived += (_, e) => { if (e.Data != null) lines.Enqueue(e.Data); };
+            process.ErrorDataReceived += (_, e) => { if (e.Data != null) lines.Enqueue(e.Data); };
             process.Exited += (_, _) => BeginInvoke(new Action(() =>
             {
                 // po błędzie następny start sprawdzi wszystkie pliki
                 if (process.ExitCode != 0) File.Delete(ready);
                 Send(new { type = "game", running = false });
-                Status("Gra zamknięta.");
+                Status(process.ExitCode == 0 ? "Gra zamknięta." : "Gra zakończyła się błędem. Sprawdź zakładkę Konsola.");
                 Presence("W launcherze");
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             }));
             process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            StartLog();
             Send(new { type = "game", running = true });
-            Presence("Gra w Minecraft " + v);
+            Presence("Gra w Minecraft " + Game(v));
             Status("Gra uruchomiona.");
         }
         finally { busy = false; }
