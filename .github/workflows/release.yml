@@ -1,0 +1,32 @@
+name: Wydanie
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Buduj instalator
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          dotnet publish VoidLauncher.csproj -c Release -r win-x64 --self-contained -o publish -p:Version=$ver -p:UpdateRepo=${{ github.repository }}
+          if ($LASTEXITCODE) { exit 1 }
+          choco install innosetup -y
+          $iscc = (Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" | Select-Object -First 1).FullName
+          & $iscc "/DVer=$ver" installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Opublikuj
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE) { gh release create "${{ github.ref_name }}" output/VoidLauncher-Setup.exe --generate-notes }
+          else { gh release upload "${{ github.ref_name }}" output/VoidLauncher-Setup.exe --clobber }
