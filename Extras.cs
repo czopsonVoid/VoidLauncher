@@ -40,17 +40,41 @@ partial class Main
             case "skin": await SendSkin(); break;
             case "music": SendMusic(); break;
             case "pickMusic":
-                using (var d = new OpenFileDialog { Filter = "Muzyka (*.mp3)|*.mp3" })
-                    if (d.ShowDialog(this) == DialogResult.OK) File.Copy(d.FileName, Path.Combine(Root, "muzyka.mp3"), true);
+                using (var d = new OpenFileDialog { Filter = "Muzyka (*.mp3)|*.mp3", Multiselect = true })
+                    if (d.ShowDialog(this) == DialogResult.OK)
+                        foreach (var f in d.FileNames) File.Copy(f, Path.Combine(MusicDir, Path.GetFileName(f)), true);
                 SendMusic(); break;
+            case "clearMusic":
+                Send(new { type = "music", urls = Array.Empty<string>() });
+                await Task.Delay(300);
+                foreach (var f in Directory.GetFiles(MusicDir)) File.Delete(f);
+                break;
+            case "folder": Directory.CreateDirectory(Instance(v)); Process.Start(new ProcessStartInfo(Instance(v)) { UseShellExecute = true }); break;
+            case "repair": File.Delete(Path.Combine(Instance(v), "ready")); File.Delete(Path.Combine(Instance(v), "opt.ready")); Status("Przy następnym starcie sprawdzę wszystkie pliki."); break;
+            case "offline":
+                if (get("on") != "True") { await Restore(); break; }
+                if (!File.Exists(Saved)) { Status("Najpierw raz zaloguj się przez Microsoft."); break; }
+                var p = System.Text.Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Saved), null, DataProtectionScope.CurrentUser)).Split('|');
+                session = CmlLib.Core.Auth.MSession.CreateOfflineSession(p[0]); session.UUID = p[1];
+                Send(new { type = "user", name = p[0], mode = "Tryb offline" }); break;
+            case "discord":
+                rpc?.Dispose(); rpc = null;
+                var appId = get("id").Trim();
+                if (appId.Length > 15 && appId.All(char.IsDigit)) { rpc = new DiscordRPC.DiscordRpcClient(appId); rpc.Initialize(); Presence("W launcherze"); }
+                break;
             case "upload": await Upload(get("variant")); break;
         }
     }
 
+    DiscordRPC.DiscordRpcClient? rpc;
+    void Presence(string text) => rpc?.SetPresence(new DiscordRPC.RichPresence { Details = text, Timestamps = DiscordRPC.Timestamps.Now });
+    static string MusicDir => Directory.CreateDirectory(Path.Combine(Root, "muzyka")).FullName;
+
     void SendMusic()
     {
-        var file = Path.Combine(Root, "muzyka.mp3");
-        if (File.Exists(file)) Send(new { type = "music", url = new Uri(file).AbsoluteUri + "?" + File.GetLastWriteTime(file).Ticks });
+        var old = Path.Combine(Root, "muzyka.mp3");
+        if (File.Exists(old)) File.Move(old, Path.Combine(MusicDir, "muzyka.mp3"), true);
+        Send(new { type = "music", urls = Directory.GetFiles(MusicDir, "*.mp3").Select(f => new Uri(f).AbsoluteUri) });
     }
 
     async Task Pack(string v, string name)

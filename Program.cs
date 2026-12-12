@@ -30,7 +30,8 @@ partial class Main : Form
 
     public Main()
     {
-        Text = "Void Launcher"; ClientSize = new Size(1100, 680);
+        Text = "Void Launcher"; var area = Screen.PrimaryScreen!.WorkingArea;
+        ClientSize = new Size(Math.Min(1280, area.Width), Math.Min(800, area.Height));
         StartPosition = FormStartPosition.CenterScreen; FormBorderStyle = FormBorderStyle.None;
         Controls.Add(web);
         Load += async (_, _) =>
@@ -172,8 +173,13 @@ partial class Main : Form
             var launcher = new MinecraftLauncher(path);
             launcher.FileProgressChanged += (_, e) => BeginInvoke(() => Status($"Pobieram pliki: {e.ProgressedTasks}/{e.TotalTasks}"));
             // bez internetu uruchamiamy to, co już jest na dysku
-            if (!fast) try { await launcher.InstallAsync(id); File.WriteAllText(ready, id); }
-            catch (HttpRequestException) { Status("Brak sieci, używam pobranych plików…"); }
+            if (!fast)
+                for (var n = 1; n <= 3; n++)
+                {
+                    try { await launcher.InstallAsync(id); File.WriteAllText(ready, id); break; }
+                    catch (Exception ex) when (n < 3) { Status($"Błąd pobierania ({ex.Message}). Próba {n + 1}/3…"); await Task.Delay(2000 * n); }
+                    catch (HttpRequestException) { Status("Brak sieci, używam pobranych plików…"); }
+                }
             var process = await launcher.BuildProcessAsync(id, new MLaunchOption { Session = session, MaximumRamMb = gb * 1024 });
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) => BeginInvoke(new Action(() =>
@@ -181,9 +187,13 @@ partial class Main : Form
                 // po błędzie następny start sprawdzi wszystkie pliki
                 if (process.ExitCode != 0) File.Delete(ready);
                 Send(new { type = "game", running = false });
+                Status("Gra zamknięta.");
+                Presence("W launcherze");
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             }));
             process.Start();
             Send(new { type = "game", running = true });
+            Presence("Gra w Minecraft " + v);
             Status("Gra uruchomiona.");
         }
         finally { busy = false; }

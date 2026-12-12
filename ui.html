@@ -23,6 +23,9 @@ ul{padding:0}li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bo
 #found li{background:#17102a;border:1px solid #2e2650;padding:10px;margin-bottom:8px;gap:12px}#found img{width:52px;height:52px}#found small{display:block;color:#a9a1c4}
 .tag{display:inline-block;border:1px solid #4a3d6e;padding:0 8px;margin:4px 4px 0 0;font-size:12px}#found .stats{flex:none;text-align:right}
 canvas{image-rendering:pixelated;width:160px;height:320px}input[type=range]{accent-color:#a855f7;width:240px}iframe{border:0;width:100%;max-width:520px;height:152px}
+body{font-size:17px;grid-template-columns:240px 1fr}nav button{height:50px}.hero{height:330px}#play{width:360px;height:70px;font-size:30px}#ver{height:70px}.tile{min-height:80px}
+input[type=range]{appearance:none;width:320px;height:10px;background:#2a1650;border-radius:2px}input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:24px;background:#a855f7;box-shadow:inset 0 -4px #6d28d9;cursor:pointer}
+input[type=checkbox]{accent-color:#8b5cf6}h2{margin-top:16px}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
 <aside><div class="logo">VOID<b>LAUNCHER</b></div><nav><button class="on" data-t="home">Start</button><button data-t="mods">Mody</button><button data-t="skins">Skórka</button><button data-t="set">Ustawienia</button></nav>
@@ -34,9 +37,11 @@ canvas{image-rendering:pixelated;width:160px;height:320px}input[type=range]{acce
 <section id="mods" hidden><div class="row"><input type="text" id="q" placeholder="Szukaj na Modrinth"><button id="find">Szukaj</button><button onclick="send('addMods')">Dodaj z pliku</button></div>
 <ul id="found"></ul><h2>Zainstalowane</h2><ul id="list"></ul></section>
 <section id="skins" hidden><h2>Twoja skórka</h2><canvas id="cv" width="16" height="32"></canvas><div class="row"><select id="variant" aria-label="Model"><option value="classic">Klasyczne ręce</option><option value="slim">Cienkie ręce</option></select><button onclick="send('upload',{variant:$('variant').value})">Zmień skórkę</button></div></section>
-<section id="set" hidden><h2>Pamięć RAM: <span id="gb"></span> GB</h2><input id="ram" type="range" min="2" max="16" aria-label="RAM"><p>Zwykle wystarcza 4–6 GB.</p>
-<h2>Muzyka w launcherze</h2><div class="row"><button onclick="send('pickMusic')">Wybierz plik MP3</button><label>Głośność <input id="vol" type="range" min="0" max="100"></label></div>
-<div class="row"><input type="text" id="sp" placeholder="Link do utworu lub playlisty Spotify" size="44"></div><p>Odtwarzacz Spotify ma własne przyciski; suwak głośności działa na MP3.</p><div id="player"></div></section></main>
+<section id="set" hidden><h2>Pamięć RAM: <span id="gb"></span> GB</h2><input id="ram" type="range" min="2" max="16" aria-label="RAM">
+<h2>Muzyka</h2><div class="row"><button onclick="send('pickMusic')">Dodaj MP3</button><button id="pause">Pauza / graj</button><button onclick="send('clearMusic')">Usuń muzykę</button></div><div class="row">Głośność <input id="vol" type="range" min="0" max="100" aria-label="Głośność"><b id="volv"></b></div>
+<h2>Gra</h2><div class="row"><label><input type="checkbox" id="hide"> Minimalizuj launcher po starcie gry</label></div><div class="row"><label><input type="checkbox" id="off"> Tryb offline (po wcześniejszym logowaniu)</label></div>
+<div class="row"><button onclick="send('folder')">Otwórz folder gry</button><button onclick="send('repair')">Napraw pliki</button></div>
+<h2>Discord</h2><input type="text" id="dc" placeholder="Application ID z Discorda" size="30" aria-label="Discord Application ID"></section></main>
 <p id="status" role="status"></p><footer><select id="ver" aria-label="Wersja"></select><button id="play">GRAJ</button></footer></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -54,7 +59,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.type=='user'){logged=!!d.name;$('nick').textContent=d.name||'Niezalogowany';$('mode').textContent=d.mode||'Zaloguj się, żeby grać';$('log').textContent=logged?'Wyloguj':'Zaloguj przez Microsoft'}
  if(d.type=='mods'){$('list').replaceChildren(...d.files.map(f=>row(f.replace('.disabled',''),[f.endsWith('.disabled')?'Włącz':'Wyłącz',()=>send('toggle',{file:f})],['Usuń',()=>send('delMod',{file:f})])));if(!d.files.length)$('list').textContent='Brak modów.'}
  if(d.type=='found'){$('found').replaceChildren(...d.hits.map(card));if(!d.hits.length)$('found').textContent='Nic nie znaleziono.'}
- if(d.type=='music'){music.src=d.url;music.play().catch(()=>{})}
+ if(d.type=='music'){songs=d.urls;if(songs.length)setSong(0);else{music.pause();music.removeAttribute('src');music.load()}}
  if(d.type=='game')quiet(d.running);
  if(d.type=='skin')draw(d.url,d.slim);
 });
@@ -63,11 +68,17 @@ const short=n=>Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:
 function card(h){const li=el('li'),img=el('img'),mid=el('span'),head=el('div'),stats=el('div','','stats'),b=el('button','Zainstaluj');img.alt='';if(h.icon_url)img.src=h.icon_url;
 head.append(el('b',h.title),' by '+h.author);mid.append(head,el('small',h.description),...(h.display_categories||[]).slice(0,3).map(c=>el('span',c,'tag')));
 b.onclick=()=>send('install',{id:h.project_id});stats.append(el('small','↓ '+short(h.downloads)+'  ♡ '+short(h.follows)),el('small',new Date(h.date_modified).toLocaleDateString('pl')),b);li.append(img,mid,stats);return li}
-const music=new Audio();music.loop=true;let playing=false;
-$('vol').value=load('vol',30);music.volume=$('vol').value/100;$('vol').oninput=()=>{music.volume=$('vol').value/100;save('vol',$('vol').value)};
-function spotify(){const m=$('sp').value.match(/open\.spotify\.com\/(?:intl-\w+\/)?(track|playlist|album)\/(\w+)/);$('player').replaceChildren();if(m&&!playing){const f=el('iframe');f.allow='autoplay; encrypted-media';f.title='Spotify';f.src='https://open.spotify.com/embed/'+m[1]+'/'+m[2];$('player').append(f)}}
-function quiet(on){playing=on;if(on)music.pause();else if(music.src)music.play().catch(()=>{});spotify()}
-$('sp').value=load('sp','');$('sp').onchange=()=>{save('sp',$('sp').value);spotify()};spotify();send('music');
+const music=new Audio();let songs=[],cur=0,inGame=false,paused=false;
+function play(){if(songs.length&&!inGame&&!paused)music.play().catch(()=>{})}
+function setSong(i){cur=i%songs.length;music.src=songs[cur];play()}
+music.onended=()=>setSong(cur+1);
+function quiet(on){inGame=on;if(on){music.pause();if($('hide').checked)send('min')}else play()}
+const vol=()=>{music.volume=$('vol').value/100;$('volv').textContent=$('vol').value+'%';save('vol',$('vol').value)};
+$('vol').value=load('vol',30);vol();$('vol').oninput=vol;
+$('pause').onclick=()=>{paused=!paused;paused?music.pause():play()};
+$('hide').checked=load('hide','0')=='1';$('hide').onchange=()=>save('hide',$('hide').checked?'1':'0');
+$('off').onchange=()=>send('offline',{on:$('off').checked});
+$('dc').value=load('dc','');$('dc').onchange=()=>{save('dc',$('dc').value);send('discord',{id:$('dc').value})};send('discord',{id:$('dc').value});send('music');
 function row(t,...acts){const li=document.createElement('li'),s=document.createElement('span');s.textContent=t;li.append(s);for(const[n,f]of acts){const b=document.createElement('button');b.textContent=n;b.onclick=f;li.append(b)}return li}
 function draw(url,slim){const i=new Image();i.onload=()=>{const c=$('cv').getContext('2d'),w=slim?3:4,old=i.height==32,p=(x,y,W,H,X,Y)=>c.drawImage(i,x,y,W,H,X,Y,W,H);c.clearRect(0,0,16,32);
 p(8,8,8,8,4,0);p(40,8,8,8,4,0);p(20,20,8,12,4,8);p(44,20,w,12,4-w,8);p(old?44:36,old?20:52,w,12,12,8);p(4,20,4,12,4,20);p(old?4:20,old?20:52,4,12,8,20)};i.src=url}
