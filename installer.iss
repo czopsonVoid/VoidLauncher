@@ -1,9 +1,9 @@
-#ifndef Ver
-  #define Ver "1.1.0"
+#ifndef AppVer
+  #define AppVer "1.1.0"
 #endif
 [Setup]
 AppName=Void Launcher
-AppVersion={#Ver}
+AppVersion={#AppVer}
 CloseApplications=yes
 DefaultDirName={autopf}\VoidLauncher
 DefaultGroupName=Void Launcher
