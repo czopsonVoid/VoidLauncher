@@ -8,8 +8,16 @@ using CmlLib.Core.Auth.Microsoft;
 using CmlLib.Core.ProcessBuilder;
 using Microsoft.Web.WebView2.WinForms;
 
-ApplicationConfiguration.Initialize();
-Application.Run(new Main());
+static class Start
+{
+    // okno i WebView2 wymagają wątku STA
+    [STAThread]
+    static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new global::Main());
+    }
+}
 
 partial class Main : Form
 {
@@ -34,7 +42,11 @@ partial class Main : Form
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "webview"));
                 await web.EnsureCoreWebView2Async(env);
                 web.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = true;
-                web.CoreWebView2.WebMessageReceived += async (_, e) => await Handle(e.WebMessageAsJson);
+                web.CoreWebView2.WebMessageReceived += (_, e) =>
+                {
+                    var message = e.WebMessageAsJson;
+                    BeginInvoke(new Action(async () => await Handle(message)));
+                };
                 web.CoreWebView2.NavigationCompleted += async (_, _) => { await Restore(); await Update(); };
                 web.CoreWebView2.Navigate(new Uri(Path.Combine(AppContext.BaseDirectory, "ui.html")).AbsoluteUri);
             }
