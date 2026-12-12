@@ -60,6 +60,16 @@ partial class Main
                 var p = System.Text.Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Saved), null, DataProtectionScope.CurrentUser)).Split('|');
                 session = CmlLib.Core.Auth.MSession.CreateOfflineSession(p[0]); session.UUID = p[1];
                 Send(new { type = "user", name = p[0], mode = "Tryb offline" }); break;
+            case "alias":
+                if (!File.Exists(Saved)) { Status("Najpierw zaloguj się na konto premium."); break; }
+                var nick = get("name").Trim();
+                if (nick == "") { await Restore(); break; }
+                if (!System.Text.RegularExpressions.Regex.IsMatch(nick, "^[A-Za-z0-9_]{3,16}$")) { Status("Nick: 3–16 znaków, litery bez polskich, cyfry lub _."); break; }
+                var hash = MD5.HashData(System.Text.Encoding.UTF8.GetBytes("OfflinePlayer:" + nick));
+                hash[6] = (byte)((hash[6] & 0x0f) | 0x30); hash[8] = (byte)((hash[8] & 0x3f) | 0x80);
+                session = CmlLib.Core.Auth.MSession.CreateOfflineSession(nick);
+                session.UUID = Convert.ToHexString(hash).ToLowerInvariant();
+                Send(new { type = "user", name = nick, mode = "Konto offline" }); Status("Grasz jako " + nick); break;
             case "discord":
                 rpc?.Dispose(); rpc = null;
                 var appId = get("id").Trim();

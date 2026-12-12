@@ -34,6 +34,8 @@ partial class Main : Form
         ClientSize = new Size(Math.Min(1280, area.Width), Math.Min(800, area.Height));
         StartPosition = FormStartPosition.CenterScreen; FormBorderStyle = FormBorderStyle.None;
         Controls.Add(web);
+        MaximizedBounds = Screen.PrimaryScreen!.WorkingArea;
+        WindowState = FormWindowState.Maximized;
         Load += async (_, _) =>
         {
             try
@@ -103,6 +105,7 @@ partial class Main : Form
             {
                 case "min": WindowState = FormWindowState.Minimized; break;
                 case "close": Close(); break;
+                case "max": WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
                 case "login":
                     var h = JELoginHandlerBuilder.BuildDefault();
                     await Verify(await h.AuthenticateInteractively()); break;
@@ -193,7 +196,7 @@ partial class Main : Form
                 Send(new { type = "game", running = false });
                 Status(process.ExitCode == 0 ? "Gra zamknięta." : "Gra zakończyła się błędem. Sprawdź zakładkę Konsola.");
                 Presence("W launcherze");
-                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
             }));
             process.Start();
             process.BeginOutputReadLine();
