@@ -20,7 +20,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           choco install innosetup -y
           $iscc = (Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" | Select-Object -First 1).FullName
-          & $iscc "/DVer=$ver" installer.iss
+          & $iscc "/DAppVer=$ver" installer.iss
           if ($LASTEXITCODE) { exit 1 }
       - name: Opublikuj
         shell: pwsh
