@@ -1,0 +1,51 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}body{font:15px "Segoe UI",sans-serif;background:#1d1b22;color:#eee;height:100vh;overflow:hidden;display:flex;flex-direction:column;user-select:none}
+header{app-region:drag;display:flex;align-items:center;background:#121115;padding-left:14px;height:40px;flex:none;font-weight:700}
+nav,header div,footer button,footer select,footer label{app-region:no-drag}nav{margin-left:28px;display:flex}header div{margin-left:auto}
+button,select,input[type=text]{font:inherit;color:#eee;background:#3a3742;border:2px solid #0b0a0d;box-shadow:inset 0 2px #ffffff1c,inset 0 -3px #0005;padding:8px 14px}
+button{cursor:pointer}button:hover{background:#48444f}:focus-visible{outline:2px solid #fff}
+header button{background:none;border:0;box-shadow:none;height:40px}nav .on{box-shadow:inset 0 -3px #9b5cf6}
+main{flex:1;overflow:auto;padding:24px}h2{margin-bottom:12px}p{color:#aaa5b3;margin:8px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #35323d}li span{flex:1;overflow-wrap:anywhere}ul{padding:0}
+footer{display:flex;gap:14px;align-items:center;background:#121115;padding:14px 20px}
+#acc{flex:1}#mode{display:block;color:#aaa5b3;font-size:13px}
+#play{background:#7c3fd6;font-size:22px;font-weight:700;padding:10px 60px}#play:hover{background:#8b4ee6}
+canvas{image-rendering:pixelated;width:160px;height:320px}section[hidden]{display:none}
+</style>
+<header>Void Launcher<nav><button class="on" data-t="home">Start</button><button data-t="mods">Mody</button><button data-t="skins">Skórka</button><button data-t="set">Ustawienia</button></nav>
+<div><button onclick="send('min')" aria-label="Minimalizuj">—</button><button onclick="send('close')" aria-label="Zamknij">✕</button></div></header>
+<main>
+<section id="home"><h2>Gotowe do gry</h2><p>Wybierz wersję na dole i kliknij „Graj”.</p>
+<div class="row"><label><input type="checkbox" id="opt"> Mody optymalizacyjne</label></div><p>Sodium, Lithium, FerriteCore, Entity Culling i ImmediatelyFast, o ile są dostępne dla wybranej wersji.</p>
+<div class="row"><button onclick="send('pack',{name:'shader'})">Dodaj obsługę shaderów (Iris)</button></div></section>
+<section id="mods" hidden><div class="row"><input type="text" id="q" placeholder="Szukaj na Modrinth"><button id="find">Szukaj</button><button onclick="send('addMods')">Dodaj z pliku</button></div>
+<ul id="found"></ul><h2>Zainstalowane</h2><ul id="list"></ul></section>
+<section id="skins" hidden><h2>Twoja skórka</h2><canvas id="cv" width="16" height="32"></canvas><div class="row"><select id="variant" aria-label="Model"><option value="classic">Klasyczne ręce</option><option value="slim">Cienkie ręce</option></select><button onclick="send('upload',{variant:$('variant').value})">Zmień skórkę</button></div></section>
+<section id="set" hidden><h2>Pamięć RAM: <span id="gb"></span> GB</h2><input id="ram" type="range" min="2" max="16" aria-label="RAM"><p>Zwykle wystarcza 4–6 GB.</p></section>
+<p id="status" role="status"></p></main>
+<footer><div id="acc"><b id="nick">Niezalogowany</b><span id="mode">Zaloguj się, żeby grać</span></div><button id="log">Zaloguj przez Microsoft</button><select id="ver" aria-label="Wersja"></select><button id="play">Graj</button></footer>
+<script>
+const $=id=>document.getElementById(id);
+const send=(cmd,x={})=>chrome.webview.postMessage({cmd,version:$('ver').value,ram:$('ram').value,opt:$('opt').checked,...x});
+"26.4 26.3 26.2 26.1.2 26.1.1 26.1 1.21.11 1.21.10 1.21.9 1.21.8 1.21.7 1.21.6 1.21.5 1.21.4 1.21.3 1.21.1 1.21 1.8.9".split(' ').forEach(v=>$('ver').add(new Option('Fabric '+v,v)));
+const load=(k,d)=>{try{return localStorage.getItem(k)||d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+$('ver').value=load('ver','1.21.11');$('ram').value=load('ram',4);$('gb').textContent=$('ram').value;
+$('ver').onchange=()=>{save('ver',$('ver').value);send('mods');$('found').replaceChildren()};
+$('ram').oninput=()=>{save('ram',$('ram').value);$('gb').textContent=$('ram').value};
+let logged=false;
+$('log').onclick=()=>send(logged?'logout':'login');$('play').onclick=()=>send('play');
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>{x.classList.toggle('on',x==b);$(x.dataset.t).hidden=x!=b});if(b.dataset.t=='mods')send('mods');if(b.dataset.t=='skins')send('skin')});
+chrome.webview.addEventListener('message',({data:d})=>{
+ if(d.type=='status')$('status').textContent=d.text;
+ if(d.type=='user'){logged=!!d.name;$('nick').textContent=d.name||'Niezalogowany';$('mode').textContent=d.mode||'Zaloguj się, żeby grać';$('log').textContent=logged?'Wyloguj':'Zaloguj przez Microsoft'}
+ if(d.type=='mods'){$('list').replaceChildren(...d.files.map(f=>row(f.replace('.disabled',''),[f.endsWith('.disabled')?'Włącz':'Wyłącz',()=>send('toggle',{file:f})],['Usuń',()=>send('delMod',{file:f})])));if(!d.files.length)$('list').textContent='Brak modów.'}
+ if(d.type=='found'){$('found').replaceChildren(...d.hits.map(h=>row(h.title,['Zainstaluj',()=>send('install',{id:h.project_id})])));if(!d.hits.length)$('found').textContent='Nic nie znaleziono.'}
+ if(d.type=='skin')draw(d.url,d.slim);
+});
+function row(t,...acts){const li=document.createElement('li'),s=document.createElement('span');s.textContent=t;li.append(s);for(const[n,f]of acts){const b=document.createElement('button');b.textContent=n;b.onclick=f;li.append(b)}return li}
+function draw(url,slim){const i=new Image();i.onload=()=>{const c=$('cv').getContext('2d'),w=slim?3:4,old=i.height==32,p=(x,y,W,H,X,Y)=>c.drawImage(i,x,y,W,H,X,Y,W,H);c.clearRect(0,0,16,32);
+p(8,8,8,8,4,0);p(40,8,8,8,4,0);p(20,20,8,12,4,8);p(44,20,w,12,4-w,8);p(old?44:36,old?20:52,w,12,12,8);p(4,20,4,12,4,20);p(old?4:20,old?20:52,4,12,8,20)};i.src=url}
+$('find').onclick=()=>send('search',{q:$('q').value});$('q').onkeydown=e=>{if(e.key=='Enter')$('find').click()};
+$('opt').checked=load('opt','1')=='1';$('opt').onchange=()=>{save('opt',$('opt').checked?'1':'0');send($('opt').checked?'optOn':'optOff')};
+</script></html>

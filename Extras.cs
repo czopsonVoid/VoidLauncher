@@ -1,0 +1,142 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+partial class Main
+{
+    // Nazwę repozytorium wpisuje GitHub podczas budowania
+    static readonly string UpdateRepo = System.Reflection.Assembly.GetExecutingAssembly()
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .Cast<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "UpdateRepo")?.Value ?? "";
+    const string Api = "https://api.modrinth.com/v2";
+
+    async Task<JsonElement> Json(string url) => JsonDocument.Parse(await http.GetStringAsync(url)).RootElement;
+
+    async Task Extra(string cmd, string v, Func<string, string> get)
+    {
+        switch (cmd)
+        {
+            case "search":
+                var loader = v == "1.8.9" ? "legacy-fabric" : "fabric";
+                var facets = $"[[\"categories:{loader}\"],[\"versions:{v}\"],[\"project_type:mod\"]]";
+                var found = await Json($"{Api}/search?limit=15&query={Uri.EscapeDataString(get("q"))}&facets={Uri.EscapeDataString(facets)}");
+                Send(new { type = "found", hits = found.GetProperty("hits") }); break;
+            case "install":
+                if (!await Install(get("id"), v, "")) Status("Brak tego moda dla wersji " + v);
+                else Status("Zainstalowano.");
+                SendMods(v); break;
+            case "pack": await Pack(v, get("name")); SendMods(v); break;
+            case "optOff":
+                foreach (var f in Directory.GetFiles(Mods(v), "opt-*.jar")) File.Move(f, f + ".disabled", true);
+                SendMods(v); break;
+            case "optOn":
+                foreach (var f in Directory.GetFiles(Mods(v), "opt-*.disabled")) File.Move(f, f[..^9], true);
+                await Pack(v, "opt"); SendMods(v); break;
+            case "toggle":
+                var file = Path.Combine(Mods(v), Path.GetFileName(get("file")));
+                File.Move(file, file.EndsWith(".disabled") ? file[..^9] : file + ".disabled", true);
+                SendMods(v); break;
+            case "skin": await SendSkin(); break;
+            case "upload": await Upload(get("variant")); break;
+        }
+    }
+
+    async Task Pack(string v, string name)
+    {
+        try
+        {
+            string[] ids = name == "opt" ? ["sodium", "lithium", "ferrite-core", "entityculling", "immediatelyfast"] : ["sodium", "iris"];
+            var missing = new List<string>();
+            foreach (var id in ids)
+            {
+                Status("Sprawdzam mod: " + id);
+                if (!await Install(id, v, name == "opt" ? "opt-" : "")) missing.Add(id);
+            }
+            Status(missing.Count == 0 ? "Paczka gotowa." : $"Niedostępne dla {v}: {string.Join(", ", missing)}");
+        }
+        catch (HttpRequestException) { Status("Nie udało się pobrać modów. Sprawdź internet."); }
+    }
+
+    async Task<bool> Install(string project, string v, string prefix)
+    {
+        var loader = v == "1.8.9" ? "legacy-fabric" : "fabric";
+        var list = await Json($"{Api}/project/{project}/version?loaders={Uri.EscapeDataString($"[\"{loader}\"]")}&game_versions={Uri.EscapeDataString($"[\"{v}\"]")}");
+        if (list.GetArrayLength() == 0) return false;
+        var mod = list[0];
+        var id = mod.GetProperty("project_id").GetString()!;
+
+        var indexFile = Path.Combine(Instance(v), "mody.json");
+        Dictionary<string, string> Index() => File.Exists(indexFile)
+            ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(indexFile))! : new();
+        if (Index().TryGetValue(id, out var old) &&
+            (File.Exists(Path.Combine(Mods(v), old)) || File.Exists(Path.Combine(Mods(v), old + ".disabled")))) return true;
+
+        var files = mod.GetProperty("files").EnumerateArray().ToArray();
+        var f = files.FirstOrDefault(x => x.GetProperty("primary").GetBoolean());
+        if (f.ValueKind == JsonValueKind.Undefined) f = files[0];
+        var data = await http.GetByteArrayAsync(f.GetProperty("url").GetString());
+        if (!Convert.ToHexString(SHA1.HashData(data)).Equals(f.GetProperty("hashes").GetProperty("sha1").GetString(), StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Uszkodzony plik moda.");
+        var fileName = prefix + Path.GetFileName(f.GetProperty("filename").GetString()!);
+        File.WriteAllBytes(Path.Combine(Mods(v), fileName), data);
+        var index = Index(); index[id] = fileName;
+        File.WriteAllText(indexFile, JsonSerializer.Serialize(index));
+
+        foreach (var d in mod.GetProperty("dependencies").EnumerateArray())
+            if (d.GetProperty("dependency_type").GetString() == "required" && d.GetProperty("project_id").GetString() is string dep)
+                await Install(dep, v, "");
+        return true;
+    }
+
+    HttpRequestMessage Authorized(HttpMethod method, string path)
+    {
+        if (string.IsNullOrEmpty(session?.AccessToken)) throw new Exception("Skórki wymagają logowania online.");
+        var r = new HttpRequestMessage(method, "https://api.minecraftservices.com/minecraft/profile" + path);
+        r.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        return r;
+    }
+
+    async Task SendSkin()
+    {
+        using var res = await http.SendAsync(Authorized(HttpMethod.Get, ""));
+        res.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        var skin = doc.RootElement.GetProperty("skins").EnumerateArray().FirstOrDefault(s => s.GetProperty("state").GetString() == "ACTIVE");
+        if (skin.ValueKind != JsonValueKind.Undefined)
+            Send(new { type = "skin", url = skin.GetProperty("url").GetString()!.Replace("http://", "https://"), slim = skin.GetProperty("variant").GetString() == "SLIM" });
+    }
+
+    async Task Upload(string variant)
+    {
+        using var d = new OpenFileDialog { Filter = "Skórka (*.png)|*.png" };
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        var req = Authorized(HttpMethod.Post, "/skins");
+        req.Content = new MultipartFormDataContent
+        {
+            { new StringContent(variant), "variant" },
+            { new ByteArrayContent(File.ReadAllBytes(d.FileName)) { Headers = { ContentType = new("image/png") } }, "file", "skin.png" }
+        };
+        using var res = await http.SendAsync(req);
+        if (!res.IsSuccessStatusCode) throw new Exception("Nie udało się zmienić skórki (PNG 64×64).");
+        Status("Skórka zmieniona."); await SendSkin();
+    }
+
+    async Task Update()
+    {
+        if (UpdateRepo == "") return;
+        try
+        {
+            var r = await Json($"https://api.github.com/repos/{UpdateRepo}/releases/latest");
+            var latest = Version.Parse(r.GetProperty("tag_name").GetString()!.TrimStart('v'));
+            if (latest <= Version.Parse(Application.ProductVersion.Split('+')[0])) return;
+            Status($"Aktualizuję do wersji {latest}…");
+            var asset = r.GetProperty("assets").EnumerateArray().First(a => a.GetProperty("name").GetString() == "VoidLauncher-Setup.exe");
+            var exe = Path.Combine(Path.GetTempPath(), "VoidLauncher-Setup.exe");
+            File.WriteAllBytes(exe, await http.GetByteArrayAsync(asset.GetProperty("browser_download_url").GetString()));
+            Process.Start(new ProcessStartInfo(exe, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { UseShellExecute = true });
+            Close();
+        }
+        catch (Exception ex) { Status("Nie sprawdzono aktualizacji: " + ex.Message); }
+    }
+}
