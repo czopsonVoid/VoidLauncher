@@ -26,6 +26,7 @@ partial class Main : Form
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     readonly HttpClient http = new();
     MSession? session;
+    bool online;
     bool busy;
 
     public Main()
@@ -71,7 +72,7 @@ partial class Main : Form
             try
             {
                 var p = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Saved), null, DataProtectionScope.CurrentUser)).Split('|');
-                session = MSession.CreateOfflineSession(p[0]); session.UUID = p[1];
+                online = false; session = MSession.CreateOfflineSession(p[0]); session.UUID = p[1];
                 Send(new { type = "user", name = p[0], mode = "Tryb offline" });
             }
             catch { Status("Zaloguj się ponownie."); }
@@ -84,7 +85,7 @@ partial class Main : Form
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.AccessToken);
         using var res = await http.SendAsync(req);
         if (!res.IsSuccessStatusCode) throw new Exception("Na tym koncie nie znaleziono Minecraft Java.");
-        session = s;
+        session = s; online = true;
         File.WriteAllBytes(Saved, ProtectedData.Protect(Encoding.UTF8.GetBytes($"{s.Username}|{s.UUID}"), null, DataProtectionScope.CurrentUser));
         Send(new { type = "user", name = s.Username, mode = "Konto Microsoft" });
     }
@@ -124,7 +125,22 @@ partial class Main : Form
                 default: await Extra(Get("cmd"), v, Get); break;
             }
         }
-        catch (Exception ex) { Status("Błąd: " + ex.Message); }
+        catch (Exception ex)
+        {
+            Status("Błąd: " + ex.Message + " (szczegóły w Konsoli)");
+            lines.Enqueue(ex.ToString()); StartLog();
+        }
+    }
+
+    // urwane pobieranie zostawia niepełny .jar, który trzeba pobrać od nowa
+    static void DeleteBroken(string shared)
+    {
+        if (!Directory.Exists(shared)) return;
+        foreach (var file in Directory.EnumerateFiles(shared, "*.jar", SearchOption.AllDirectories).ToList())
+        {
+            try { using var zip = System.IO.Compression.ZipFile.OpenRead(file); _ = zip.Entries.Count; }
+            catch (InvalidDataException) { File.Delete(file); }
+        }
     }
 
     async Task Play(string v, int gb)
@@ -180,10 +196,20 @@ partial class Main : Form
                 for (var n = 1; n <= 3; n++)
                 {
                     try { await launcher.InstallAsync(id); File.WriteAllText(ready, id); break; }
-                    catch (Exception ex) when (n < 3) { Status($"Błąd pobierania ({ex.Message}). Próba {n + 1}/3…"); await Task.Delay(2000 * n); }
+                    catch (Exception ex) when (n < 3) { DeleteBroken(shared); Status($"Błąd pobierania ({ex.Message}). Próba {n + 1}/3…"); await Task.Delay(2000 * n); }
                     catch (HttpRequestException) { Status("Brak sieci, używam pobranych plików…"); }
                 }
-            var process = await launcher.BuildProcessAsync(id, new MLaunchOption { Session = session, MaximumRamMb = gb * 1024 });
+            var options = new MLaunchOption { Session = session, MaximumRamMb = gb * 1024 };
+            System.Diagnostics.Process process;
+            try { process = await launcher.BuildProcessAsync(id, options); }
+            catch (Exception ex) when (ex is not HttpRequestException)
+            {
+                Status("Naprawiam uszkodzone pliki…");
+                File.Delete(ready);
+                DeleteBroken(shared);
+                await launcher.InstallAsync(id);
+                process = await launcher.BuildProcessAsync(id, options);
+            }
             process.EnableRaisingEvents = true;
             process.StartInfo.UseShellExecute = false;
             process.StartInfo.RedirectStandardOutput = process.StartInfo.RedirectStandardError = true;

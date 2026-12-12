@@ -53,12 +53,12 @@ partial class Main
                 foreach (var f in Directory.GetFiles(MusicDir)) File.Delete(f);
                 break;
             case "folder": Directory.CreateDirectory(Instance(v)); Process.Start(new ProcessStartInfo(Instance(v)) { UseShellExecute = true }); break;
-            case "repair": File.Delete(Path.Combine(Instance(v), "ready")); File.Delete(Path.Combine(Instance(v), "opt.ready")); Status("Przy następnym starcie sprawdzę wszystkie pliki."); break;
+            case "repair": DeleteBroken(Path.Combine(Root, "shared")); File.Delete(Path.Combine(Instance(v), "ready")); File.Delete(Path.Combine(Instance(v), "opt.ready")); Status("Przy następnym starcie sprawdzę wszystkie pliki."); break;
             case "offline":
                 if (get("on") != "True") { await Restore(); break; }
                 if (!File.Exists(Saved)) { Status("Najpierw raz zaloguj się przez Microsoft."); break; }
                 var p = System.Text.Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Saved), null, DataProtectionScope.CurrentUser)).Split('|');
-                session = CmlLib.Core.Auth.MSession.CreateOfflineSession(p[0]); session.UUID = p[1];
+                online = false; session = CmlLib.Core.Auth.MSession.CreateOfflineSession(p[0]); session.UUID = p[1];
                 Send(new { type = "user", name = p[0], mode = "Tryb offline" }); break;
             case "alias":
                 if (!File.Exists(Saved)) { Status("Najpierw zaloguj się na konto premium."); break; }
@@ -67,7 +67,7 @@ partial class Main
                 if (!System.Text.RegularExpressions.Regex.IsMatch(nick, "^[A-Za-z0-9_]{3,16}$")) { Status("Nick: 3–16 znaków, litery bez polskich, cyfry lub _."); break; }
                 var hash = MD5.HashData(System.Text.Encoding.UTF8.GetBytes("OfflinePlayer:" + nick));
                 hash[6] = (byte)((hash[6] & 0x0f) | 0x30); hash[8] = (byte)((hash[8] & 0x3f) | 0x80);
-                session = CmlLib.Core.Auth.MSession.CreateOfflineSession(nick);
+                online = false; session = CmlLib.Core.Auth.MSession.CreateOfflineSession(nick);
                 session.UUID = Convert.ToHexString(hash).ToLowerInvariant();
                 Send(new { type = "user", name = nick, mode = "Konto offline" }); Status("Grasz jako " + nick); break;
             case "bg": SendBg(); break;
@@ -190,7 +190,7 @@ partial class Main
 
     HttpRequestMessage Authorized(HttpMethod method, string path)
     {
-        if (string.IsNullOrEmpty(session?.AccessToken)) throw new Exception("Skórki wymagają logowania online.");
+        if (!online || string.IsNullOrEmpty(session?.AccessToken)) throw new Exception("Skórki wymagają logowania online.");
         var r = new HttpRequestMessage(method, "https://api.minecraftservices.com/minecraft/profile" + path);
         r.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         return r;

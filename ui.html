@@ -44,11 +44,15 @@ header{height:56px;align-items:center;padding:0 8px 0 20px;gap:4px}nav{flex-dire
 body{background:radial-gradient(1px 1px at 20% 30%,#fff 50%,#0000 52%) 0 0/170px 170px,radial-gradient(1.5px 1.5px at 70% 60%,#c084fc 50%,#0000 52%) 0 0/230px 230px,radial-gradient(ellipse at 75% 15%,#4c1d95 0,#0000 55%),linear-gradient(#05030d,#110a2b 60%,#24104a)}
 #sky rect{fill:#090516}#sky rect:first-child{fill:#c4a7ff}
 body.custom{background:linear-gradient(#05030dbb,#05030dbb),var(--bg) center/cover}body.custom #sky{display:none}
+header nav button{width:auto;white-space:nowrap;flex:none}
+#now{background:#140e36;border-radius:12px;padding:10px;font-size:13px;margin-top:auto}#now[hidden]{display:none}#now:not([hidden])+#acc{margin-top:0}
+#song{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#bar{height:4px;background:#2e2650;margin:6px 0}#fill{height:4px;width:0;background:#a855f7}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&display=swap">
 <svg id="sky" preserveAspectRatio="xMidYMax slice" viewBox="0 0 1100 140" shape-rendering="crispEdges" aria-hidden="true"><rect x="930" y="40" width="60" height="60" fill="#ffe3a3"/><rect x="0" y="100" width="80" height="40" fill="#2a1356"/><rect x="80" y="100" width="80" height="40" fill="#2a1356"/><rect x="160" y="84" width="80" height="56" fill="#2a1356"/><rect x="240" y="92" width="80" height="48" fill="#2a1356"/><rect x="320" y="108" width="80" height="32" fill="#2a1356"/><rect x="400" y="92" width="80" height="48" fill="#2a1356"/><rect x="480" y="76" width="80" height="64" fill="#2a1356"/><rect x="560" y="100" width="80" height="40" fill="#2a1356"/><rect x="640" y="108" width="80" height="32" fill="#2a1356"/><rect x="720" y="84" width="80" height="56" fill="#2a1356"/><rect x="800" y="100" width="80" height="40" fill="#2a1356"/><rect x="880" y="92" width="80" height="48" fill="#2a1356"/><rect x="960" y="108" width="80" height="32" fill="#2a1356"/><rect x="1040" y="100" width="80" height="40" fill="#2a1356"/><rect x="139" y="66" width="8" height="40" fill="#2a1356"/><rect x="128" y="50" width="30" height="22" fill="#2a1356"/><rect x="419" y="80" width="8" height="40" fill="#2a1356"/><rect x="408" y="64" width="30" height="22" fill="#2a1356"/><rect x="649" y="58" width="8" height="40" fill="#2a1356"/><rect x="638" y="42" width="30" height="22" fill="#2a1356"/><rect x="869" y="70" width="8" height="40" fill="#2a1356"/><rect x="858" y="54" width="30" height="22" fill="#2a1356"/><rect x="1049" y="76" width="8" height="40" fill="#2a1356"/><rect x="1038" y="60" width="30" height="22" fill="#2a1356"/><rect x="300" y="30" width="26" height="110" fill="#2a1356"/><rect x="294" y="22" width="38" height="12" fill="#2a1356"/></svg>
 <aside><div class="logo">VOID<b>LAUNCHER</b></div>
 <div class="cap">PROFILE<button id="plus" aria-label="Nowy profil">＋</button></div><div id="plist"></div>
+<div id="now" hidden><b id="song"></b><div id="bar"><div id="fill"></div></div><span id="time"></span></div>
 <div id="acc"><b id="nick">Niezalogowany</b><span id="mode">Zaloguj się, żeby grać</span></div><button id="log">Zaloguj przez Microsoft</button></aside>
 <div class="right"><header><nav><button class="on" data-t="home">Start</button><button data-t="mods">Mody</button><button data-t="skins">Skórka</button><button data-t="set">Ustawienia</button><button data-t="logs">Konsola</button></nav><span style="flex:1"></span><button onclick="send('min')" aria-label="Minimalizuj">—</button><button onclick="send('max')" aria-label="Powiększ lub zmniejsz">▢</button><button onclick="send('close')" aria-label="Zamknij">✕</button></header>
 <main><section id="home"><div class="hero"><p>● Gotowe do gry</p><h1 id="title"></h1><p>Po zalogowaniu zagrasz też offline.</p></div>
@@ -84,7 +88,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.type=='user'){logged=!!d.name;$('nick').textContent=d.name||'Niezalogowany';$('mode').textContent=d.mode||'Zaloguj się, żeby grać';$('log').textContent=logged?'Wyloguj':'Zaloguj przez Microsoft'}
  if(d.type=='mods'){$('list').replaceChildren(...d.files.map(f=>row(f.replace('.disabled',''),[f.endsWith('.disabled')?'Włącz':'Wyłącz',()=>send('toggle',{file:f})],['Usuń',()=>send('delMod',{file:f})])));if(!d.files.length)$('list').textContent='Brak modów.'}
  if(d.type=='found'){$('found').replaceChildren(...d.hits.map(card));if(!d.hits.length)$('found').textContent='Nic nie znaleziono.'}
- if(d.type=='music'){songs=d.urls;if(songs.length)setSong(0);else{music.pause();music.removeAttribute('src');music.load()}}
+ if(d.type=='music'){songs=d.urls;if(songs.length)setSong(0);else{$('now').hidden=true;music.pause();music.removeAttribute('src');music.load()}}
  if(d.type=='game')quiet(d.running);
  if(d.type=='bg'){document.body.classList.toggle('custom',!!d.url);document.body.style.setProperty('--bg',d.url?'url("'+d.url+'")':'none')}
  if(d.type=='log'){logLines=logLines.concat(d.lines).slice(-500);$('console').textContent=logLines.join('\n');$('console').scrollTop=1e9}
@@ -97,7 +101,9 @@ head.append(el('b',h.title),' by '+h.author);mid.append(head,el('small',h.descri
 b.onclick=()=>send('install',{id:h.project_id,type:h.project_type});stats.append(el('small','↓ '+short(h.downloads)+'  ♡ '+short(h.follows)),el('small',new Date(h.date_modified).toLocaleDateString('pl')),b);li.append(img,mid,stats);return li}
 const music=new Audio();let songs=[],cur=0,inGame=false,paused=false;
 function play(){if(songs.length&&!inGame&&!paused)music.play().catch(()=>{})}
-function setSong(i){cur=i%songs.length;music.src=songs[cur];play()}
+function setSong(i){cur=i%songs.length;music.src=songs[cur];$('song').textContent=decodeURIComponent(songs[cur].split('/').pop()).replace(/\.mp3$/i,'');$('now').hidden=false;play()}
+const clock=t=>isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
+music.ontimeupdate=()=>{$('time').textContent=clock(music.currentTime)+' / '+clock(music.duration);$('fill').style.width=(music.currentTime/music.duration*100||0)+'%'};
 music.onended=()=>setSong(cur+1);
 function quiet(on){inGame=on;if(on){music.pause();if($('hide').checked)send('min')}else play()}
 const vol=()=>{music.volume=$('vol').value/100;$('volv').textContent=$('vol').value+'%';save('vol',$('vol').value)};
