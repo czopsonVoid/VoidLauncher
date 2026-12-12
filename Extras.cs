@@ -70,6 +70,16 @@ partial class Main
                 session = CmlLib.Core.Auth.MSession.CreateOfflineSession(nick);
                 session.UUID = Convert.ToHexString(hash).ToLowerInvariant();
                 Send(new { type = "user", name = nick, mode = "Konto offline" }); Status("Grasz jako " + nick); break;
+            case "bg": SendBg(); break;
+            case "clearBg": foreach (var old in Directory.GetFiles(Root, "tlo.*")) File.Delete(old); SendBg(); break;
+            case "pickBg":
+                using (var d = new OpenFileDialog { Filter = "Obrazy|*.png;*.jpg;*.jpeg;*.webp" })
+                    if (d.ShowDialog(this) == DialogResult.OK)
+                    {
+                        foreach (var old in Directory.GetFiles(Root, "tlo.*")) File.Delete(old);
+                        File.Copy(d.FileName, Path.Combine(Root, "tlo" + Path.GetExtension(d.FileName).ToLowerInvariant()), true);
+                    }
+                SendBg(); break;
             case "discord":
                 rpc?.Dispose(); rpc = null;
                 var appId = get("id").Trim();
@@ -82,6 +92,12 @@ partial class Main
     DiscordRPC.DiscordRpcClient? rpc;
     void Presence(string text) => rpc?.SetPresence(new DiscordRPC.RichPresence { Details = text, Timestamps = DiscordRPC.Timestamps.Now });
     static string MusicDir => Directory.CreateDirectory(Path.Combine(Root, "muzyka")).FullName;
+
+    void SendBg()
+    {
+        var file = Directory.GetFiles(Root, "tlo.*").FirstOrDefault();
+        Send(new { type = "bg", url = file == null ? "" : new Uri(file).AbsoluteUri + "?" + DateTime.Now.Ticks });
+    }
 
     void SendMusic()
     {
