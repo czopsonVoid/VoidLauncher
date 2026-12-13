@@ -42,6 +42,7 @@ partial class Main : Form
             try
             {
                 Directory.CreateDirectory(Root);
+                HttpLog.Start(line => lines.Enqueue(line));
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("VoidLauncher/1.1");
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(Root, "webview"),
                     new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
