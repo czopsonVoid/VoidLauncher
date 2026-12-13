@@ -52,7 +52,7 @@ partial class Main : Form
                     var message = e.WebMessageAsJson;
                     BeginInvoke(new Action(async () => await Handle(message)));
                 };
-                web.CoreWebView2.NavigationCompleted += async (_, _) => { Send(new { type = "ver", v = Application.ProductVersion.Split('+')[0] }); await Restore(); await Update(); };
+                web.CoreWebView2.NavigationCompleted += async (_, _) => { Send(new { type = "ver", v = Application.ProductVersion.Split('+')[0] }); await Restore(); if (session == null) Send(new { type = "user", name = "", mode = "" }); await Update(); };
                 web.CoreWebView2.Navigate(new Uri(Path.Combine(AppContext.BaseDirectory, "ui.html")).AbsoluteUri);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message); Close(); }
@@ -147,30 +147,24 @@ partial class Main : Form
         }
     }
 
-    // część bibliotek Legacy Fabric ma tylko plik "-natives-windows.jar"
-    async Task<string> FixLibraries(string profile)
+    // lwjgl-platform z Legacy Fabric istnieje tylko jako "-natives-windows.jar",
+    // więc pobieramy go i zapisujemy pod nazwą, której szuka launcher
+    async Task FixLibraries(string profile, string libraries)
     {
-        var root = System.Text.Json.Nodes.JsonNode.Parse(profile)!;
-        foreach (var lib in root["libraries"]!.AsArray())
+        using var doc = JsonDocument.Parse(profile);
+        foreach (var lib in doc.RootElement.GetProperty("libraries").EnumerateArray())
         {
-            if (lib!["downloads"] != null || lib["natives"] != null) continue;
-            var name = lib["name"]!.GetValue<string>();
-            var p = name.Split(':');
-            if (p.Length != 3) continue;
-            var repo = (lib["url"]?.GetValue<string>() ?? "https://libraries.minecraft.net/").TrimEnd('/');
-            var url = $"{repo}/{p[0].Replace('.', '/')}/{p[1]}/{p[2]}/{p[1]}-{p[2]}";
-            if (await Exists(url + ".jar")) continue;
-            if (await Exists(url + "-natives-windows.jar")) lib["name"] = name + ":natives-windows";
-            else lines.Enqueue("Brak pliku na serwerze: " + url + ".jar");
+            var parts = lib.GetProperty("name").GetString()!.Split(':');
+            if (parts.Length != 3 || !parts[1].EndsWith("-platform")) continue;
+            var relative = $"{parts[0].Replace('.', '/')}/{parts[1]}/{parts[2]}/{parts[1]}-{parts[2]}";
+            var target = Path.Combine(libraries, relative.Replace('/', Path.DirectorySeparatorChar) + ".jar");
+            if (File.Exists(target)) continue;
+            var repo = (lib.TryGetProperty("url", out var u) ? u.GetString()! : "https://libraries.minecraft.net/").TrimEnd('/');
+            using var response = await http.GetAsync($"{repo}/{relative}-natives-windows.jar");
+            if (!response.IsSuccessStatusCode) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            await File.WriteAllBytesAsync(target, await response.Content.ReadAsByteArrayAsync());
         }
-        return root.ToJsonString();
-    }
-
-    async Task<bool> Exists(string url)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Head, url);
-        using var response = await http.SendAsync(request);
-        return response.StatusCode != System.Net.HttpStatusCode.NotFound;
     }
 
     async Task Play(string v, int gb)
@@ -217,9 +211,9 @@ partial class Main : Form
                 Assets = Path.Combine(shared, "assets"), Runtime = Path.Combine(shared, "runtime")
             };
             var dir = Directory.CreateDirectory(Path.Combine(path.Versions, id)).FullName;
-            if (Game(v) == "1.8.9" && !fast)
-                try { profile = await FixLibraries(profile); File.WriteAllText(cache, profile); StartLog(); }
-                catch (HttpRequestException) { Status("Nie udało się sprawdzić bibliotek (brak sieci?)."); }
+            if (Game(v) == "1.8.9")
+                try { await FixLibraries(profile, path.Library); }
+                catch (HttpRequestException) { Status("Nie udało się pobrać biblioteki (brak sieci?)."); }
             File.WriteAllText(Path.Combine(dir, id + ".json"), profile);
 
             var launcher = new MinecraftLauncher(path);

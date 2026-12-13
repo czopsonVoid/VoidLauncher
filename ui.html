@@ -52,10 +52,13 @@ body.custom{background:#05030d}body.custom #bgimg{display:block}
 .modicon{width:40px;height:40px;flex:none;border-radius:8px;background:#2e2650}.modicon:not([src]){content:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}.modicon.off{opacity:.35}
 #offbox{display:flex;flex-wrap:wrap;gap:6px}#offbox[hidden]{display:none}#offbox *{app-region:no-drag}#offbox input{width:100%}#offbox button{flex:1;padding:8px}#offbtn{app-region:no-drag}
 #accsel{app-region:no-drag;width:100%}#accsel[hidden]{display:none}#appver{font-size:11px;color:#a99fd6}
+#welcome{position:fixed;inset:56px 0 0 0;z-index:5;background:#08060df2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}#welcome[hidden]{display:none}
+#biglog{font-size:24px;font-weight:700;padding:18px 48px;background:#7c3aed;border:0;border-radius:14px}#later{background:none;border:0;color:#a9a1c4}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&display=swap">
 <svg id="sky" preserveAspectRatio="xMidYMax slice" viewBox="0 0 1100 140" shape-rendering="crispEdges" aria-hidden="true"><rect x="930" y="40" width="60" height="60" fill="#ffe3a3"/><rect x="0" y="100" width="80" height="40" fill="#2a1356"/><rect x="80" y="100" width="80" height="40" fill="#2a1356"/><rect x="160" y="84" width="80" height="56" fill="#2a1356"/><rect x="240" y="92" width="80" height="48" fill="#2a1356"/><rect x="320" y="108" width="80" height="32" fill="#2a1356"/><rect x="400" y="92" width="80" height="48" fill="#2a1356"/><rect x="480" y="76" width="80" height="64" fill="#2a1356"/><rect x="560" y="100" width="80" height="40" fill="#2a1356"/><rect x="640" y="108" width="80" height="32" fill="#2a1356"/><rect x="720" y="84" width="80" height="56" fill="#2a1356"/><rect x="800" y="100" width="80" height="40" fill="#2a1356"/><rect x="880" y="92" width="80" height="48" fill="#2a1356"/><rect x="960" y="108" width="80" height="32" fill="#2a1356"/><rect x="1040" y="100" width="80" height="40" fill="#2a1356"/><rect x="139" y="66" width="8" height="40" fill="#2a1356"/><rect x="128" y="50" width="30" height="22" fill="#2a1356"/><rect x="419" y="80" width="8" height="40" fill="#2a1356"/><rect x="408" y="64" width="30" height="22" fill="#2a1356"/><rect x="649" y="58" width="8" height="40" fill="#2a1356"/><rect x="638" y="42" width="30" height="22" fill="#2a1356"/><rect x="869" y="70" width="8" height="40" fill="#2a1356"/><rect x="858" y="54" width="30" height="22" fill="#2a1356"/><rect x="1049" y="76" width="8" height="40" fill="#2a1356"/><rect x="1038" y="60" width="30" height="22" fill="#2a1356"/><rect x="300" y="30" width="26" height="110" fill="#2a1356"/><rect x="294" y="22" width="38" height="12" fill="#2a1356"/></svg>
 <img id="bgimg" alt="">
+<div id="welcome" hidden><h1>Witaj w Void Launcher</h1><p>Zaloguj się raz. Potem launcher zrobi to sam.</p><button id="biglog">Zaloguj przez Microsoft</button><button id="later">Później</button></div>
 <aside><div class="logo">VOID<b>LAUNCHER</b> <small id="appver"></small></div>
 <div class="cap">PROFILE<button id="plus" aria-label="Nowy profil">＋</button></div><div id="plist"></div>
 <div id="now" hidden><b id="song"></b><div id="bar"><div id="fill"></div></div><span id="time"></span></div>
@@ -100,6 +103,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.type=='bg'){document.body.classList.toggle('custom',!!d.url);if(d.url)$('bgimg').src=d.url}
  if(d.type=='icons')document.querySelectorAll('.modicon').forEach(i=>{if(d.icons[i.dataset.file])i.src=d.icons[i.dataset.file]})
  if(d.type=='user'){$('accsel').hidden=!d.name;if(!d.name){$('offbox').hidden=true;msName=''}else if(d.mode!='Konto offline'){msName=d.name;accounts();if(active)send('alias',{name:active})}}
+ if(d.type=='user'){$('welcome').hidden=!!d.name;$('biglog').textContent='Zaloguj przez Microsoft'}
  if(d.type=='ver')$('appver').textContent='v'+d.v;
  if(d.type=='log'){logLines=logLines.concat(d.lines).slice(-500);$('console').textContent=logLines.join('\n');$('console').scrollTop=1e9}
  if(d.type=='skin')draw(d.url,d.slim);
@@ -122,6 +126,7 @@ $('pause').onclick=()=>{paused=!paused;paused?music.pause():play()};
 $('hide').checked=load('hide','0')=='1';$('hide').onchange=()=>save('hide',$('hide').checked?'1':'0');
 $('off').onchange=()=>send('offline',{on:$('off').checked});
 $('dc').value=load('dc','');$('dc').onchange=()=>{save('dc',$('dc').value);send('discord',{id:$('dc').value})};send('discord',{id:$('dc').value});send('music');send('bg');
+$('biglog').onclick=()=>{$('biglog').textContent='Otwieram logowanie…';send('login')};$('later').onclick=()=>$('welcome').hidden=true;
 let nicks=[],active=load('active',''),msName='';try{nicks=JSON.parse(load('nicks','[]'))}catch{}
 function accounts(){const sel=$('accsel');sel.replaceChildren(new Option(msName+' (Microsoft)',''),...nicks.map(n=>new Option(n+' (offline)',n)),new Option('＋ Dodaj konto offline','+'));if(active)sel.add(new Option('Usuń konto '+active,'-'));sel.value=active}
 function choose(name){active=name;save('active',name);$('offbox').hidden=true;accounts();send('alias',{name})}
