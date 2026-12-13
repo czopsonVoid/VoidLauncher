@@ -52,7 +52,7 @@ partial class Main : Form
                     var message = e.WebMessageAsJson;
                     BeginInvoke(new Action(async () => await Handle(message)));
                 };
-                web.CoreWebView2.NavigationCompleted += async (_, _) => { await Restore(); await Update(); };
+                web.CoreWebView2.NavigationCompleted += async (_, _) => { Send(new { type = "ver", v = Application.ProductVersion.Split('+')[0] }); await Restore(); await Update(); };
                 web.CoreWebView2.Navigate(new Uri(Path.Combine(AppContext.BaseDirectory, "ui.html")).AbsoluteUri);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message); Close(); }
