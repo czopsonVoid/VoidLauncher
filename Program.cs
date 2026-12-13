@@ -148,23 +148,61 @@ partial class Main : Form
         }
     }
 
-    // lwjgl-platform z Legacy Fabric istnieje tylko jako "-natives-windows.jar",
-    // więc pobieramy go i zapisujemy pod nazwą, której szuka launcher
+    // Pliki lwjgl-platform z Legacy Fabric nie leżą na serwerze Mojang,
+    // więc pobieramy je z serwerów Legacy Fabric tam, gdzie szuka ich launcher
     async Task FixLibraries(string profile, string libraries)
     {
         using var doc = JsonDocument.Parse(profile);
         foreach (var lib in doc.RootElement.GetProperty("libraries").EnumerateArray())
         {
             var parts = lib.GetProperty("name").GetString()!.Split(':');
-            if (parts.Length != 3 || !parts[1].EndsWith("-platform")) continue;
-            var relative = $"{parts[0].Replace('.', '/')}/{parts[1]}/{parts[2]}/{parts[1]}-{parts[2]}";
-            var target = Path.Combine(libraries, relative.Replace('/', Path.DirectorySeparatorChar) + ".jar");
-            if (File.Exists(target)) continue;
-            var repo = (lib.TryGetProperty("url", out var u) ? u.GetString()! : "https://libraries.minecraft.net/").TrimEnd('/');
-            using var response = await http.GetAsync($"{repo}/{relative}-natives-windows.jar");
-            if (!response.IsSuccessStatusCode) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            await File.WriteAllBytesAsync(target, await response.Content.ReadAsByteArrayAsync());
+            if (parts.Length < 3 || parts[1] != "lwjgl-platform" || !parts[2].Contains("legacyfabric")) continue;
+            var folder = $"{parts[0].Replace('.', '/')}/{parts[1]}/{parts[2]}";
+            var file = $"{parts[1]}-{parts[2]}-natives-windows.jar";
+            var dir = Directory.CreateDirectory(Path.Combine(libraries, folder.Replace('/', Path.DirectorySeparatorChar))).FullName;
+            var target = Path.Combine(dir, file);
+            if (!File.Exists(target))
+            {
+                var repos = new List<string> { "https://maven.legacyfabric.net/", "https://repo.legacyfabric.net/legacyfabric/", "https://repo.legacyfabric.net/repository/legacyfabric/" };
+                if (lib.TryGetProperty("url", out var u)) repos.Insert(0, u.GetString()!.TrimEnd('/') + "/");
+                foreach (var repo in repos)
+                {
+                    using var response = await http.GetAsync($"{repo}{folder}/{file}");
+                    if (!response.IsSuccessStatusCode) continue;
+                    await File.WriteAllBytesAsync(target, await response.Content.ReadAsByteArrayAsync());
+                    break;
+                }
+                if (!File.Exists(target)) throw new Exception("Serwer Legacy Fabric nie udostępnia teraz pliku " + file + ". Spróbuj później.");
+            }
+            File.Copy(target, Path.Combine(dir, $"{parts[1]}-{parts[2]}.jar"), true);
+        }
+    }
+
+    // LWJGL 2 szuka nazw lwjgl64.dll i OpenAL64.dll
+    static void ExtractNatives(string libraries, string natives)
+    {
+        var root = Path.Combine(libraries, "org", "lwjgl", "lwjgl", "lwjgl-platform");
+        if (!Directory.Exists(root)) return;
+        Directory.CreateDirectory(natives);
+        foreach (var jar in Directory.GetFiles(root, "*legacyfabric*-natives-windows.jar", SearchOption.AllDirectories))
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(jar);
+            foreach (var entry in zip.Entries.Where(e => e.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+            {
+                var names = new List<string> { entry.Name };
+                var lower = entry.Name.ToLowerInvariant();
+                if (lower.Contains("amd64") || lower.Contains("x64"))
+                {
+                    if (lower.Contains("lwjgl")) names.Add("lwjgl64.dll");
+                    if (lower.Contains("openal")) names.Add("OpenAL64.dll");
+                }
+                foreach (var name in names)
+                {
+                    using var source = entry.Open();
+                    using var output = File.Create(Path.Combine(natives, name));
+                    source.CopyTo(output);
+                }
+            }
         }
     }
 
@@ -237,6 +275,12 @@ partial class Main : Form
                 DeleteBroken(shared);
                 await launcher.InstallAsync(id);
                 process = await launcher.BuildProcessAsync(id, options);
+            }
+            if (Game(v) == "1.8.9")
+            {
+                var args = process.StartInfo.Arguments + " " + string.Join(" ", process.StartInfo.ArgumentList);
+                var match = System.Text.RegularExpressions.Regex.Match(args, "java\\.library\\.path=\"?([^\"]+?)\"?(?=\\s+-|\\s*$)");
+                ExtractNatives(path.Library, match.Success ? match.Groups[1].Value : Path.Combine(path.Versions, id, "natives"));
             }
             process.EnableRaisingEvents = true;
             process.StartInfo.UseShellExecute = false;
