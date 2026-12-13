@@ -93,6 +93,26 @@ partial class Main
     void Presence(string text) => rpc?.SetPresence(new DiscordRPC.RichPresence { Details = text, Timestamps = DiscordRPC.Timestamps.Now });
     static string MusicDir => Directory.CreateDirectory(Path.Combine(Root, "muzyka")).FullName;
 
+    async Task SendIcons(string v)
+    {
+        try
+        {
+            var files = Directory.GetFiles(Mods(v), "*.jar*").ToDictionary(f => Path.GetFileName(f), f => Convert.ToHexString(SHA1.HashData(File.ReadAllBytes(f))).ToLowerInvariant());
+            if (files.Count == 0) return;
+            var body = new StringContent(JsonSerializer.Serialize(new { hashes = files.Values, algorithm = "sha1" }), System.Text.Encoding.UTF8, "application/json");
+            using var res = await http.PostAsync($"{Api}/version_files", body);
+            res.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            var ids = new Dictionary<string, string>();
+            foreach (var hit in doc.RootElement.EnumerateObject()) ids[hit.Name] = hit.Value.GetProperty("project_id").GetString()!;
+            if (ids.Count == 0) return;
+            var projects = await Json($"{Api}/projects?ids={Uri.EscapeDataString(JsonSerializer.Serialize(ids.Values.Distinct()))}");
+            var icons = projects.EnumerateArray().ToDictionary(x => x.GetProperty("id").GetString()!, x => x.GetProperty("icon_url").GetString() ?? "");
+            Send(new { type = "icons", icons = files.Where(f => ids.ContainsKey(f.Value)).ToDictionary(f => f.Key, f => icons.GetValueOrDefault(ids[f.Value], "")) });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException) { }
+    }
+
     void SendBg()
     {
         var file = Directory.GetFiles(Root, "tlo.*").FirstOrDefault();

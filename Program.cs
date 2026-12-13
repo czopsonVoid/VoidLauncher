@@ -92,7 +92,11 @@ partial class Main : Form
 
     static string Instance(string v) => Path.Combine(Root, "instances", v);
     static string Mods(string v) => Directory.CreateDirectory(Path.Combine(Instance(v), "mods")).FullName;
-    void SendMods(string v) => Send(new { type = "mods", files = Directory.GetFiles(Mods(v), "*.jar*").Select(Path.GetFileName) });
+    void SendMods(string v)
+    {
+        Send(new { type = "mods", files = Directory.GetFiles(Mods(v), "*.jar*").Select(Path.GetFileName) });
+        _ = SendIcons(v);
+    }
 
     async Task Handle(string json)
     {
@@ -143,6 +147,32 @@ partial class Main : Form
         }
     }
 
+    // część bibliotek Legacy Fabric ma tylko plik "-natives-windows.jar"
+    async Task<string> FixLibraries(string profile)
+    {
+        var root = System.Text.Json.Nodes.JsonNode.Parse(profile)!;
+        foreach (var lib in root["libraries"]!.AsArray())
+        {
+            if (lib!["downloads"] != null || lib["natives"] != null) continue;
+            var name = lib["name"]!.GetValue<string>();
+            var p = name.Split(':');
+            if (p.Length != 3) continue;
+            var repo = (lib["url"]?.GetValue<string>() ?? "https://libraries.minecraft.net/").TrimEnd('/');
+            var url = $"{repo}/{p[0].Replace('.', '/')}/{p[1]}/{p[2]}/{p[1]}-{p[2]}";
+            if (await Exists(url + ".jar")) continue;
+            if (await Exists(url + "-natives-windows.jar")) lib["name"] = name + ":natives-windows";
+            else lines.Enqueue("Brak pliku na serwerze: " + url + ".jar");
+        }
+        return root.ToJsonString();
+    }
+
+    async Task<bool> Exists(string url)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, url);
+        using var response = await http.SendAsync(request);
+        return response.StatusCode != System.Net.HttpStatusCode.NotFound;
+    }
+
     async Task Play(string v, int gb)
     {
         if (session == null) { Status("Najpierw zaloguj się kontem Microsoft."); return; }
@@ -187,6 +217,9 @@ partial class Main : Form
                 Assets = Path.Combine(shared, "assets"), Runtime = Path.Combine(shared, "runtime")
             };
             var dir = Directory.CreateDirectory(Path.Combine(path.Versions, id)).FullName;
+            if (Game(v) == "1.8.9" && !fast)
+                try { profile = await FixLibraries(profile); File.WriteAllText(cache, profile); StartLog(); }
+                catch (HttpRequestException) { Status("Nie udało się sprawdzić bibliotek (brak sieci?)."); }
             File.WriteAllText(Path.Combine(dir, id + ".json"), profile);
 
             var launcher = new MinecraftLauncher(path);

@@ -49,6 +49,8 @@ header nav button{width:auto;white-space:nowrap;flex:none}
 #song{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#bar{height:4px;background:#2e2650;margin:6px 0}#fill{height:4px;width:0;background:#a855f7}
 #bgimg{display:none;position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;pointer-events:none;filter:brightness(.45)}
 body.custom{background:#05030d}body.custom #bgimg{display:block}
+.modicon{width:40px;height:40px;flex:none;border-radius:8px;background:#2e2650}.modicon:not([src]){content:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}.modicon.off{opacity:.35}
+#offbox{display:flex;flex-wrap:wrap;gap:6px}#offbox[hidden]{display:none}#offbox *{app-region:no-drag}#offbox input{width:100%}#offbox button{flex:1;padding:8px}#offbtn{app-region:no-drag}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&display=swap">
 <svg id="sky" preserveAspectRatio="xMidYMax slice" viewBox="0 0 1100 140" shape-rendering="crispEdges" aria-hidden="true"><rect x="930" y="40" width="60" height="60" fill="#ffe3a3"/><rect x="0" y="100" width="80" height="40" fill="#2a1356"/><rect x="80" y="100" width="80" height="40" fill="#2a1356"/><rect x="160" y="84" width="80" height="56" fill="#2a1356"/><rect x="240" y="92" width="80" height="48" fill="#2a1356"/><rect x="320" y="108" width="80" height="32" fill="#2a1356"/><rect x="400" y="92" width="80" height="48" fill="#2a1356"/><rect x="480" y="76" width="80" height="64" fill="#2a1356"/><rect x="560" y="100" width="80" height="40" fill="#2a1356"/><rect x="640" y="108" width="80" height="32" fill="#2a1356"/><rect x="720" y="84" width="80" height="56" fill="#2a1356"/><rect x="800" y="100" width="80" height="40" fill="#2a1356"/><rect x="880" y="92" width="80" height="48" fill="#2a1356"/><rect x="960" y="108" width="80" height="32" fill="#2a1356"/><rect x="1040" y="100" width="80" height="40" fill="#2a1356"/><rect x="139" y="66" width="8" height="40" fill="#2a1356"/><rect x="128" y="50" width="30" height="22" fill="#2a1356"/><rect x="419" y="80" width="8" height="40" fill="#2a1356"/><rect x="408" y="64" width="30" height="22" fill="#2a1356"/><rect x="649" y="58" width="8" height="40" fill="#2a1356"/><rect x="638" y="42" width="30" height="22" fill="#2a1356"/><rect x="869" y="70" width="8" height="40" fill="#2a1356"/><rect x="858" y="54" width="30" height="22" fill="#2a1356"/><rect x="1049" y="76" width="8" height="40" fill="#2a1356"/><rect x="1038" y="60" width="30" height="22" fill="#2a1356"/><rect x="300" y="30" width="26" height="110" fill="#2a1356"/><rect x="294" y="22" width="38" height="12" fill="#2a1356"/></svg>
@@ -56,7 +58,8 @@ body.custom{background:#05030d}body.custom #bgimg{display:block}
 <aside><div class="logo">VOID<b>LAUNCHER</b></div>
 <div class="cap">PROFILE<button id="plus" aria-label="Nowy profil">＋</button></div><div id="plist"></div>
 <div id="now" hidden><b id="song"></b><div id="bar"><div id="fill"></div></div><span id="time"></span></div>
-<div id="acc"><b id="nick">Niezalogowany</b><span id="mode">Zaloguj się, żeby grać</span></div><button id="log">Zaloguj przez Microsoft</button></aside>
+<div id="acc"><b id="nick">Niezalogowany</b><span id="mode">Zaloguj się, żeby grać</span></div><button id="log">Zaloguj przez Microsoft</button><button id="offbtn" hidden>＋ Konto offline</button>
+<div id="offbox" hidden><input type="text" id="nick2" maxlength="16" placeholder="Twój nick" aria-label="Nick offline"><button id="nickok">Użyj</button><button id="nickback">Premium</button></div></aside>
 <div class="right"><header><nav><button class="on" data-t="home">Start</button><button data-t="mods">Mody</button><button data-t="skins">Skórka</button><button data-t="set">Ustawienia</button><button data-t="logs">Konsola</button></nav><span style="flex:1"></span><button onclick="send('min')" aria-label="Minimalizuj">—</button><button onclick="send('max')" aria-label="Powiększ lub zmniejsz">▢</button><button onclick="send('close')" aria-label="Zamknij">✕</button></header>
 <main><section id="home"><div class="hero"><p>● Gotowe do gry</p><h1 id="title"></h1><p>Po zalogowaniu zagrasz też offline.</p></div>
 <div class="act"><select id="ver" aria-label="Wersja"></select><button id="play">GRAJ</button><button id="gomods">Mody</button><button onclick="send('folder')">Folder</button></div>
@@ -92,11 +95,13 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.query
 chrome.webview.addEventListener('message',({data:d})=>{
  if(d.type=='status')$('status').textContent=d.text;
  if(d.type=='user'){logged=!!d.name;$('nick').textContent=d.name||'Niezalogowany';$('mode').textContent=d.mode||'Zaloguj się, żeby grać';$('log').textContent=logged?'Wyloguj':'Zaloguj przez Microsoft'}
- if(d.type=='mods'){$('list').replaceChildren(...d.files.map(f=>row(f.replace('.disabled',''),[f.endsWith('.disabled')?'Włącz':'Wyłącz',()=>send('toggle',{file:f})],['Usuń',()=>send('delMod',{file:f})])));if(!d.files.length)$('list').textContent='Brak modów.'}
+ if(d.type=='mods'){$('list').replaceChildren(...d.files.map(f=>{const off=f.endsWith('.disabled'),li=row(f.replace('.disabled','').replace(/^opt-/,''),[off?'Włącz':'Wyłącz',()=>send('toggle',{file:f})],['Usuń',()=>send('delMod',{file:f})]),img=el('img','','modicon'+(off?' off':''));img.alt='';img.dataset.file=f;li.prepend(img);return li}));if(!d.files.length)$('list').textContent='Brak modów.'}
  if(d.type=='found'){$('found').replaceChildren(...d.hits.map(card));if(!d.hits.length)$('found').textContent='Nic nie znaleziono.'}
  if(d.type=='music'){songs=d.urls;if(songs.length)setSong(0);else{$('now').hidden=true;music.pause();music.removeAttribute('src');music.load()}}
  if(d.type=='game')quiet(d.running);
  if(d.type=='bg'){document.body.classList.toggle('custom',!!d.url);if(d.url)$('bgimg').src=d.url}
+ if(d.type=='icons')document.querySelectorAll('.modicon').forEach(i=>{if(d.icons[i.dataset.file])i.src=d.icons[i.dataset.file]})
+ if(d.type=='user'){$('offbtn').hidden=!d.name;if(!d.name)$('offbox').hidden=true}
  if(d.type=='log'){logLines=logLines.concat(d.lines).slice(-500);$('console').textContent=logLines.join('\n');$('console').scrollTop=1e9}
  if(d.type=='skin')draw(d.url,d.slim);
 });
@@ -118,6 +123,9 @@ $('pause').onclick=()=>{paused=!paused;paused?music.pause():play()};
 $('hide').checked=load('hide','0')=='1';$('hide').onchange=()=>save('hide',$('hide').checked?'1':'0');
 $('off').onchange=()=>send('offline',{on:$('off').checked});
 $('dc').value=load('dc','');$('dc').onchange=()=>{save('dc',$('dc').value);send('discord',{id:$('dc').value})};send('discord',{id:$('dc').value});send('music');send('bg');
+$('nick2').value=load('nick','');$('offbtn').onclick=()=>{$('offbox').hidden=!$('offbox').hidden;if(!$('offbox').hidden)$('nick2').focus()};
+$('nickok').onclick=()=>{const name=$('nick2').value.trim();if(!name){$('nick2').focus();return}save('nick',name);send('alias',{name})};
+$('nickback').onclick=()=>send('alias',{name:''});
 function placeBg(){const img=$('bgimg'),pos=$('bgx').value+'% '+$('bgy').value+'%';img.style.objectPosition=pos;img.style.transformOrigin=pos;img.style.transform='scale('+$('bgz').value/100+')'}
 for(const[id,start]of[['bgx',50],['bgy',50],['bgz',115]]){$(id).value=load(id,start);$(id).oninput=()=>{save(id,$(id).value);placeBg()}}
 placeBg();
